@@ -2854,8 +2854,8 @@ app.get('/api/hc/drives/:driveId/campaign-batches', authScanner, async (req, res
     if (!drive) return res.status(404).json({ error: 'NOT_FOUND_DRIVE' });
 
     const folderPath = safePath(drive.mount, CAMPAIGN_BATCH_FOLDER);
-    const folderStat = await fs.promises.stat(folderPath).catch(() => null);
-    if (!folderStat || !folderStat.isDirectory()) {
+    const folderStat = await fs.promises.lstat(folderPath).catch(() => null);
+    if (!folderStat || !folderStat.isDirectory() || folderStat.isSymbolicLink()) {
       return res.status(404).json({ error: 'CAMPAIGN_FOLDER_NOT_FOUND' });
     }
 
