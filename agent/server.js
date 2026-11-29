@@ -2842,6 +2842,79 @@ app.get('/api/hc/drives/:driveId/folders', authScanner, async (req, res) => {
   }
 });
 
+// 6.5 Campaign batch discovery/download API.
+// Exposes only the three supported DAVEL Nexus outer ZIP names from the fixed
+// Gallery/Nexus Campaign folder. The scanner JWT is required on both routes.
+const CAMPAIGN_BATCH_FOLDER = 'Nexus Campaign';
+const CAMPAIGN_BATCH_FILENAME = /^DAVEL_NEXUS_(5|10|15)_DAY_BATCH\\.zip$/i;
+
+app.get('/api/hc/drives/:driveId/campaign-batches', authScanner, async (req, res) => {
+  try {
+    const drive = getMountedDrives().find(d => d.id === req.params.driveId);
+    if (!drive) return res.status(404).json({ error: 'NOT_FOUND_DRIVE' });
+
+    const folderPath = safePath(drive.mount, CAMPAIGN_BATCH_FOLDER);
+    const folderStat = await fs.promises.stat(folderPath).catch(() => null);
+    if (!folderStat || !folderStat.isDirectory()) {
+      return res.status(404).json({ error: 'CAMPAIGN_FOLDER_NOT_FOUND' });
+    }
+
+    const dirents = await fs.promises.readdir(folderPath, { withFileTypes: true });
+    const files = [];
+    for (const entry of dirents) {
+      if (!entry.isFile() || !CAMPAIGN_BATCH_FILENAME.test(entry.name)) continue;
+      const filePath = safePath(folderPath, entry.name);
+      const fileStat = await fs.promises.lstat(filePath);
+      if (!fileStat.isFile() || fileStat.isSymbolicLink()) continue;
+      files.push({
+        name: entry.name,
+        sizeBytes: fileStat.size,
+        modifiedAt: fileStat.mtime.toISOString(),
+      });
+    }
+    files.sort((a, b) => b.modifiedAt.localeCompare(a.modifiedAt) || a.name.localeCompare(b.name));
+    res.set('Cache-Control', 'no-store');
+    res.json({ files });
+  } catch (error) {
+    console.error('[Scanner] Campaign batch listing failed:', error);
+    res.status(500).json({ error: 'CAMPAIGN_BATCH_LIST_FAILED' });
+  }
+});
+
+app.get('/api/hc/drives/:driveId/campaign-batches/:filename', authScanner, async (req, res) => {
+  try {
+    const filename = req.params.filename;
+    if (!CAMPAIGN_BATCH_FILENAME.test(filename) || path.basename(filename) !== filename) {
+      return res.status(400).json({ error: 'INVALID_FILENAME' });
+    }
+
+    const drive = getMountedDrives().find(d => d.id === req.params.driveId);
+    if (!drive) return res.status(404).json({ error: 'NOT_FOUND_DRIVE' });
+
+    const folderPath = safePath(drive.mount, CAMPAIGN_BATCH_FOLDER);
+    const filePath = safePath(folderPath, filename);
+    const fileStat = await fs.promises.lstat(filePath).catch(() => null);
+    if (!fileStat || !fileStat.isFile() || fileStat.isSymbolicLink()) {
+      return res.status(404).json({ error: 'CAMPAIGN_BATCH_NOT_FOUND' });
+    }
+
+    res.set({
+      'Cache-Control': 'no-store',
+      'Content-Type': 'application/zip',
+      'Content-Length': String(fileStat.size),
+    });
+    res.download(filePath, filename, error => {
+      if (error && !res.headersSent) {
+        console.error('[Scanner] Campaign batch download failed:', error);
+        res.status(500).json({ error: 'CAMPAIGN_BATCH_DOWNLOAD_FAILED' });
+      }
+    });
+  } catch (error) {
+    console.error('[Scanner] Campaign batch download failed:', error);
+    if (!res.headersSent) res.status(500).json({ error: 'CAMPAIGN_BATCH_DOWNLOAD_FAILED' });
+  }
+});
+
 // 7. Upload API
 const scannerUploadStorage = {
   _handleFile(req, file, cb) {
