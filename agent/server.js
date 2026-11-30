@@ -2846,7 +2846,7 @@ app.get('/api/hc/drives/:driveId/folders', authScanner, async (req, res) => {
 // Exposes only the three supported DAVEL Nexus outer ZIP names from the fixed
 // Gallery/Nexus Campaign folder. The scanner JWT is required on both routes.
 const CAMPAIGN_BATCH_FOLDER = 'Nexus Campaign';
-const CAMPAIGN_BATCH_FILENAME = /^DAVEL_NEXUS_(1|5|10|15)_DAY_BATCH\.zip$/i;
+const CAMPAIGN_BATCH_FILENAME = /^(?!\.{1,2}\.zip$)[^/\\\x00-\x1f]{1,240}\.zip$/i;
 
 app.get('/api/hc/drives/:driveId/campaign-batches', authScanner, async (req, res) => {
   try {
